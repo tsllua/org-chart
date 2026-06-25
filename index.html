@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>组织架构图生成器</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: #f0f4f8; min-height: 100vh; }
+.header { background: linear-gradient(135deg, #1e3a5f, #2d6a9f); color: white; padding: 20px 40px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 2px 10px rgba(0,0,0,0.15); }
+.header h1 { font-size: 22px; font-weight: 600; }
+.toolbar { display: flex; gap: 12px; align-items: center; }
+.btn { padding: 9px 20px; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 500; transition: all 0.2s; display: inline-flex; align-items: center; gap: 6px; }
+.btn-primary { background: #4dabf7; color: white; }
+.btn-primary:hover { background: #339af0; }
+.btn-success { background: #51cf66; color: white; }
+.btn-success:hover { background: #40c057; }
+.btn-warning { background: #fcc419; color: #333; }
+.btn-warning:hover { background: #fab005; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.container { padding: 30px 40px; }
+.upload-area { border: 2px dashed #adb5bd; border-radius: 12px; padding: 50px; text-align: center; background: white; cursor: pointer; transition: all 0.3s; margin-bottom: 24px; }
+.upload-area:hover, .upload-area.dragover { border-color: #4dabf7; background: #e7f5ff; }
+.upload-area h3 { color: #495057; margin-bottom: 8px; font-size: 18px; }
+.upload-area p { color: #868e96; font-size: 14px; }
+.upload-area input { display: none; }
+.info-bar { background: white; border-radius: 8px; padding: 14px 20px; margin-bottom: 20px; display: none; align-items: center; justify-content: space-between; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+.info-bar.show { display: flex; }
+.info-bar span { color: #495057; font-size: 14px; }
+.chart-container { background: white; border-radius: 12px; min-height: 500px; overflow: auto; box-shadow: 0 2px 8px rgba(0,0,0,0.06); position: relative; }
+#org-chart { width: 100%; min-height: 500px; }
+.node rect { fill: #fff; stroke: #4dabf7; stroke-width: 2px; rx: 8; ry: 8; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1)); }
+.node text { font-size: 13px; fill: #333; }
+.node .name { font-weight: 600; font-size: 14px; }
+.node .dept { font-size: 11px; fill: #999; }
+.link { fill: none; stroke: #adb5bd; stroke-width: 1.5px; }
+.template-info { background: #fff3bf; border-radius: 8px; padding: 16px 20px; margin-bottom: 20px; }
+.template-info h4 { color: #e67700; margin-bottom: 8px; }
+.template-info code { background: #fef3c7; padding: 2px 6px; border-radius: 3px; font-size: 13px; }
+.zoom-controls { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 4px; z-index: 10; }
+.zoom-btn { width: 32px; height: 32px; border: 1px solid #dee2e6; background: white; border-radius: 6px; cursor: pointer; font-size: 18px; display: flex; align-items: center; justify-content: center; }
+.zoom-btn:hover { background: #f1f3f5; }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>📊 组织架构图生成器</h1>
+  <div class="toolbar">
+    <button class="btn btn-warning" onclick="downloadTemplate()">📋 下载模板</button>
+    <button class="btn btn-success" id="exportBtn" onclick="exportPPT()" disabled>📤 导出PPT</button>
+  </div>
+</div>
+<div class="container">
+  <div class="template-info">
+    <h4>📌 花名册格式要求</h4>
+    <p>Excel/CSV 文件需包含以下列（表头）：<code>姓名</code>、<code>一级部门</code>、<code>二级部门</code>、<code>三级部门</code>、<code>四级部门</code></p>
+    <p style="margin-top:6px;color:#666;font-size:13px;">层级从一级到四级逐层细分，若某人不属于更细的层级可留空。点击右上角"下载模板"获取示例文件。</p>
+  </div>
+  <div class="upload-area" id="uploadArea">
+    <h3>📁 点击或拖拽上传花名册</h3>
+    <p>支持 .xlsx / .xls / .csv 格式</p>
+    <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
+  </div>
+  <div class="info-bar" id="infoBar">
+    <span id="infoText"></span>
+    <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">重新上传</button>
+  </div>
+  <div class="chart-container" id="chartContainer" style="display:none;">
+    <div class="zoom-controls">
+      <button class="zoom-btn" onclick="zoomIn()">+</button>
+      <button class="zoom-btn" onclick="zoomOut()">−</button>
+      <button class="zoom-btn" onclick="zoomReset()">⟲</button>
+    </div>
+    <svg id="org-chart"></svg>
+  </div>
+</div>
+<script>
+let orgData = [];
+let currentZoom = null;
+let svgGroup = null;
+
+// File upload handling
+const uploadArea = document.getElementById('uploadArea');
+const fileInput = document.getElementById('fileInput');
+
+uploadArea.addEventListener('click', () => fileInput.click());
+uploadArea.addEventListener('dragover', (e) => { e.preventDefault(); uploadArea.classList.add('dragover'); });
+uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('dragover'));
+uploadArea.addEventListener('drop', (e) => {
+  e.preventDefault();
+  uploadArea.classList.remove('dragover');
+  const file = e.dataTransfer.files[0];
+  if (file) processFile(file);
+});
+fileInput.addEventListener('change', (e) => { if (e.target.files[0]) processFile(e.target.files[0]); });
+
+function processFile(file) {
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const workbook = XLSX.read(e.target.result, { type: 'array' });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const json = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+      if (!json.length) { alert('文件为空，请检查内容'); return; }
+      const headers = Object.keys(json[0]);
+      // Trim whitespace from headers
+      const headerMap = {};
+      headers.forEach(h => { headerMap[h.trim()] = h; });
+      const trimmedHeaders = Object.keys(headerMap);
+
+      const nameCol = headers.find(h => h.trim().includes('姓名') || h.trim().includes('名字'));
+
+      // Strategy 1: match by "X级" pattern
+      let dept1Col = headers.find(h => /一级/.test(h));
+      let dept2Col = headers.find(h => /二级/.test(h));
+      let dept3Col = headers.find(h => /三级/.test(h));
+      let dept4Col = headers.find(h => /四级/.test(h));
+
+      // Strategy 2: match by "1级/2级/3级/4级"
+      if (!dept1Col) dept1Col = headers.find(h => /1级/.test(h));
+      if (!dept2Col) dept2Col = headers.find(h => /2级/.test(h));
+      if (!dept3Col) dept3Col = headers.find(h => /3级/.test(h));
+      if (!dept4Col) dept4Col = headers.find(h => /4级/.test(h));
+
+      // Strategy 3: if headers contain "部门" multiple times, use them in order
+      if (!dept1Col) {
+        const deptCols = headers.filter(h => h.includes('部门'));
+        if (deptCols.length >= 2) {
+          dept1Col = deptCols[0];
+          dept2Col = deptCols[1];
+          dept3Col = deptCols[2] || null;
+          dept4Col = deptCols[3] || null;
+        }
+      }
+
+      // Show detected columns info
+      const detected = `检测到表头: [${headers.join(', ')}]\n\n匹配结果:\n姓名列: ${nameCol || '未找到'}\n一级部门列: ${dept1Col || '未找到'}\n二级部门列: ${dept2Col || '未找到'}\n三级部门列: ${dept3Col || '未找到'}\n四级部门列: ${dept4Col || '未找到'}`;
+      console.log(detected);
+
+      if (!dept1Col) { alert('未找到部门列。\n\n' + detected); return; }
+
+      orgData = json.map(row => ({
+        name: nameCol ? (row[nameCol] || '').toString().trim() : '',
+        dept1: dept1Col ? (row[dept1Col] || '').toString().trim() : '',
+        dept2: dept2Col ? (row[dept2Col] || '').toString().trim() : '',
+        dept3: dept3Col ? (row[dept3Col] || '').toString().trim() : '',
+        dept4: dept4Col ? (row[dept4Col] || '').toString().trim() : '',
+      })).filter(d => d.dept1);
+
+      // Debug: show sample data
+      console.log('数据示例（前3条）:', JSON.stringify(orgData.slice(0, 3), null, 2));
+
+      uploadArea.style.display = 'none';
+      document.getElementById('infoBar').classList.add('show');
+      const colInfo = [dept1Col, dept2Col, dept3Col, dept4Col].filter(Boolean).length;
+      document.getElementById('infoText').textContent = `✅ 已加载 ${orgData.length} 条记录，识别到 ${colInfo} 级部门列（来自: ${file.name}）`;
+      document.getElementById('chartContainer').style.display = 'block';
+      document.getElementById('exportBtn').disabled = false;
+      renderChart();
+    } catch (err) { alert('文件解析失败: ' + err.message); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function buildHierarchy(data) {
+  // Build tree from department levels only: 一级 → 二级 → 三级 → 四级
+  const root = { name: '组织架构', type: 'dept', children: [] };
+  const deptMap = {};
+  data.forEach(person => {
+    const levels = [person.dept1, person.dept2, person.dept3, person.dept4].filter(d => d !== '');
+    let parent = root;
+    let path = '';
+    for (let i = 0; i < levels.length; i++) {
+      const level = levels[i];
+      path = path ? (path + '/' + level) : level;
+      if (!deptMap[path]) {
+        const node = { name: level, type: 'dept', level: i + 1, children: [] };
+        deptMap[path] = node;
+        parent.children.push(node);
+      }
+      parent = deptMap[path];
+    }
+  });
+  console.log('部门树:', JSON.stringify(root, null, 2));
+  // If only one top-level dept, use it as root
+  if (root.children.length === 1) {
+    return root.children[0];
+  }
+  return root;
+}
+
+function renderChart() {
+  const root = buildHierarchy(orgData);
+  if (!root) { alert('无法构建组织架构，请检查部门列数据'); return; }
+  const svg = d3.select('#org-chart');
+  svg.selectAll('*').remove();
+  const container = document.getElementById('chartContainer');
+  const width = Math.max(container.clientWidth, 800);
+  const nodeWidth = 140, nodeHeight = 44, hSpacing = 20, vSpacing = 60;
+  const hierarchy = d3.hierarchy(root, d => d.children && d.children.length > 0 ? d.children : null);
+  const treeLayout = d3.tree().nodeSize([nodeWidth + hSpacing, nodeHeight + vSpacing]);
+  treeLayout(hierarchy);
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  hierarchy.each(d => {
+    minX = Math.min(minX, d.x); maxX = Math.max(maxX, d.x);
+    minY = Math.min(minY, d.y); maxY = Math.max(maxY, d.y);
+  });
+  const chartWidth = maxX - minX + nodeWidth + 100;
+  const chartHeight = maxY - minY + nodeHeight + 100;
+  svg.attr('width', Math.max(width, chartWidth)).attr('height', Math.max(500, chartHeight + 80));
+  svgGroup = svg.append('g').attr('transform', `translate(${-minX + nodeWidth/2 + 50}, 50)`);
+  currentZoom = d3.zoom().scaleExtent([0.2, 3]).on('zoom', (event) => { svgGroup.attr('transform', event.transform); });
+  svg.call(currentZoom);
+  const initialTransform = d3.zoomIdentity.translate(-minX + nodeWidth/2 + 50, 50);
+  svg.call(currentZoom.transform, initialTransform);
+  // Draw links
+  svgGroup.selectAll('.link').data(hierarchy.links()).enter().append('path').attr('class', 'link')
+    .attr('d', d => {
+      return `M${d.source.x},${d.source.y + nodeHeight}
+              L${d.source.x},${(d.source.y + d.target.y + nodeHeight) / 2}
+              L${d.target.x},${(d.source.y + d.target.y + nodeHeight) / 2}
+              L${d.target.x},${d.target.y}`;
+    });
+  // Draw nodes - different styles for dept vs person
+  const nodes = svgGroup.selectAll('.node').data(hierarchy.descendants()).enter().append('g')
+    .attr('class', 'node').attr('transform', d => `translate(${d.x - nodeWidth/2}, ${d.y})`);
+  nodes.append('rect').attr('width', nodeWidth).attr('height', nodeHeight);
+  nodes.append('text').attr('class', 'name').attr('x', nodeWidth/2).attr('y', nodeHeight/2 + 5)
+    .attr('text-anchor', 'middle')
+    .text(d => d.data.name);
+}
+
+function zoomIn() { d3.select('#org-chart').transition().call(currentZoom.scaleBy, 1.3); }
+function zoomOut() { d3.select('#org-chart').transition().call(currentZoom.scaleBy, 0.7); }
+function zoomReset() { d3.select('#org-chart').transition().call(currentZoom.scaleTo, 1); }
+
+function exportPPT() {
+  if (!orgData.length) return;
+  try {
+    const PptxGen = typeof PptxGenJS !== 'undefined' ? PptxGenJS : (typeof pptxgen !== 'undefined' ? pptxgen : null);
+    if (!PptxGen) { alert('PPT导出库未加载成功，请检查网络连接后刷新页面重试'); return; }
+    const pptx = new PptxGen();
+    pptx.defineLayout({ name: 'WIDE', width: 13.33, height: 7.5 });
+    pptx.layout = 'WIDE';
+    const root = buildHierarchy(orgData);
+    const hierarchy = d3.hierarchy(root, d => d.children && d.children.length > 0 ? d.children : null);
+
+    // Title slide
+    const slide1 = pptx.addSlide();
+    slide1.addText('组织架构图', { x: 0.5, y: 2.5, w: 12, h: 1.5, fontSize: 36, bold: true, align: 'center', color: '1e3a5f' });
+    slide1.addText(`共 ${hierarchy.descendants().length} 个部门`, { x: 0.5, y: 4, w: 12, h: 0.8, fontSize: 16, align: 'center', color: '666666' });
+
+    // Slide 2: only top-level departments
+    const topNodes = hierarchy.children || [];
+    const slide2 = pptx.addSlide();
+    slide2.addText('一级部门总览', { x: 0.3, y: 0.1, w: 8, h: 0.5, fontSize: 16, bold: true, color: '1e3a5f' });
+    const topRoot = { name: root.name, type: 'dept', children: topNodes.map(n => ({ name: n.data.name, type: 'dept', children: [] })) };
+    const topHierarchy = d3.hierarchy(topRoot, d => d.children && d.children.length > 0 ? d.children : null);
+    const topNodeW = 2.0, topNodeH = 0.6, topHGap = 0.4, topVGap = 1.2;
+    const topTree = d3.tree().nodeSize([topNodeW + topHGap, topNodeH + topVGap]);
+    topTree(topHierarchy);
+    let tMinX = Infinity, tMaxX = -Infinity, tMinY = Infinity, tMaxY = -Infinity;
+    topHierarchy.each(d => { tMinX = Math.min(tMinX, d.x); tMaxX = Math.max(tMaxX, d.x); tMinY = Math.min(tMinY, d.y); tMaxY = Math.max(tMaxY, d.y); });
+    const tChartW = tMaxX - tMinX + topNodeW;
+    const tChartH = tMaxY - tMinY + topNodeH;
+    const tScale = Math.min(1, 12.8 / tChartW, 6.5 / tChartH);
+    const tOffsetX = (13.33 - tChartW * tScale) / 2 - tMinX * tScale;
+    const tOffsetY = (7.5 - tChartH * tScale) / 2 - tMinY * tScale;
+    drawPPTNodes(pptx, slide2, topHierarchy, tOffsetX, tOffsetY, topNodeW * tScale, topNodeH * tScale, tScale);
+
+    // Remaining slides: one per top-level department with full sub-tree
+    topNodes.forEach((child) => {
+      const slide = pptx.addSlide();
+      slide.addText(child.data.name, { x: 0.3, y: 0.1, w: 8, h: 0.4, fontSize: 16, bold: true, color: '1e3a5f' });
+      const subHierarchy = d3.hierarchy(child.data, d => d.children && d.children.length > 0 ? d.children : null);
+      const leafCount = subHierarchy.leaves().length;
+      const depth = subHierarchy.height;
+      // Auto-size based on content: shrink spacing for larger trees
+      const nodeW = Math.min(1.6, 12 / Math.max(leafCount, 1));
+      const nodeH = Math.min(0.45, 6 / (depth + 1) * 0.4);
+      const hGap = Math.min(0.2, (12 - leafCount * nodeW) / Math.max(leafCount, 1));
+      const vGap = Math.min(0.6, (6.5 - (depth + 1) * nodeH) / Math.max(depth, 1));
+      const subTree = d3.tree().nodeSize([nodeW + Math.max(hGap, 0.05), nodeH + Math.max(vGap, 0.3)]);
+      subTree(subHierarchy);
+      // Calculate bounds and scale to fit slide
+      let sMinX = Infinity, sMaxX = -Infinity, sMinY = Infinity, sMaxY = -Infinity;
+      subHierarchy.each(d => {
+        sMinX = Math.min(sMinX, d.x); sMaxX = Math.max(sMaxX, d.x);
+        sMinY = Math.min(sMinY, d.y); sMaxY = Math.max(sMaxY, d.y);
+      });
+      const sChartWidth = sMaxX - sMinX + nodeW;
+      const sChartHeight = sMaxY - sMinY + nodeH;
+      const maxW = 12.8, maxH = 6.8;
+      const scale = Math.min(1, maxW / sChartWidth, maxH / sChartHeight);
+      const sOffsetX = (13.33 - sChartWidth * scale) / 2 - sMinX * scale;
+      const sOffsetY = 0.6 - sMinY * scale;
+      drawPPTNodes(pptx, slide, subHierarchy, sOffsetX, sOffsetY, nodeW * scale, nodeH * scale, scale);
+    });
+
+    pptx.writeFile({ fileName: '组织架构图.pptx' });
+  } catch (err) {
+    console.error('PPT导出失败:', err);
+    alert('PPT导出失败: ' + err.message);
+  }
+}
+
+function drawPPTNodes(pptx, slide, hierarchy, offsetX, offsetY, nodeW, nodeH, scale) {
+  scale = scale || 1;
+  const fontSize = Math.max(6, Math.round(9 * scale));
+  // Draw connecting lines
+  hierarchy.links().forEach(link => {
+    const sx = link.source.x * scale + offsetX + nodeW / 2;
+    const sy = link.source.y * scale + offsetY + nodeH;
+    const tx = link.target.x * scale + offsetX + nodeW / 2;
+    const ty = link.target.y * scale + offsetY;
+    const midY = (sy + ty) / 2;
+    // Only draw if coordinates are valid (positive)
+    if (sx > 0 && sy > 0 && tx > 0 && ty > 0) {
+      // Vertical from source down
+      if (midY > sy) slide.addShape('line', { x: sx, y: sy, w: 0.001, h: midY - sy, line: { color: 'AAAAAA', width: 1 } });
+      // Horizontal connector
+      const lx = Math.min(sx, tx), rw = Math.abs(tx - sx);
+      if (rw > 0.01) slide.addShape('line', { x: lx, y: midY, w: rw, h: 0.001, line: { color: 'AAAAAA', width: 1 } });
+      // Vertical to target
+      if (ty > midY) slide.addShape('line', { x: tx, y: midY, w: 0.001, h: ty - midY, line: { color: 'AAAAAA', width: 1 } });
+    }
+  });
+  // Draw node boxes
+  hierarchy.descendants().forEach(d => {
+    const x = d.x * scale + offsetX;
+    const y = d.y * scale + offsetY;
+    if (x > 0 && y > 0) {
+      slide.addShape('roundRect', { x, y, w: nodeW, h: nodeH, fill: { color: 'FFFFFF' }, line: { color: '4DABF7', width: 1.5 }, rectRadius: 0.04 });
+      slide.addText(d.data.name, { x, y, w: nodeW, h: nodeH, fontSize: fontSize, bold: true, align: 'center', valign: 'middle', color: '333333' });
+    }
+  });
+}
+
+function downloadTemplate() {
+  const templateData = [
+    { '姓名': '张三', '一级部门': '技术中心', '二级部门': '研发部', '三级部门': '前端组', '四级部门': '' },
+    { '姓名': '李四', '一级部门': '技术中心', '二级部门': '研发部', '三级部门': '前端组', '四级部门': '' },
+    { '姓名': '王五', '一级部门': '技术中心', '二级部门': '研发部', '三级部门': '后端组', '四级部门': '' },
+    { '姓名': '赵六', '一级部门': '技术中心', '二级部门': '测试部', '三级部门': '', '四级部门': '' },
+    { '姓名': '钱七', '一级部门': '市场中心', '二级部门': '品牌部', '三级部门': '策划组', '四级部门': '' },
+    { '姓名': '孙八', '一级部门': '市场中心', '二级部门': '品牌部', '三级部门': '设计组', '四级部门': '' },
+    { '姓名': '周九', '一级部门': '市场中心', '二级部门': '销售部', '三级部门': '华东区', '四级部门': '上海组' },
+    { '姓名': '吴十', '一级部门': '市场中心', '二级部门': '销售部', '三级部门': '华东区', '四级部门': '杭州组' },
+  ];
+  const ws = XLSX.utils.json_to_sheet(templateData);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '花名册');
+  XLSX.writeFile(wb, '花名册模板.xlsx');
+}
+
+</script>
+</body>
+</html>
